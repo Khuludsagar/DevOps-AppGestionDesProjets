@@ -14,10 +14,36 @@ pipeline {
             }
         }
 
-        stage('Build & Test Maven') {
+        stage('Build') {
             steps {
-                // Les tests @SpringBootTest ont besoin de MySQL, qui n'est lance qu'apres : on les saute ici
-                sh 'mvn clean package -DskipTests'
+                sh 'mvn clean compile'
+            }
+        }
+
+        stage('Tests Unitaires') {
+            // Tests dynamiques : JUnit 5 + Mockito (+ couverture JaCoCo)
+            steps {
+                sh 'mvn test'
+            }
+            post {
+                always {
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Tests Statiques') {
+            // Analyse statique du code avec SonarQube
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh 'mvn sonar:sonar -Dsonar.projectKey=DevOps-AppGestionDesProjets -Dsonar.projectName=DevOps-AppGestionDesProjets'
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh 'mvn package -DskipTests'
             }
         }
 
