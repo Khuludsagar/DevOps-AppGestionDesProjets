@@ -32,6 +32,11 @@
     </scm>
     <properties>
         <java.version>17</java.version>
+        <!-- Proprietes SonarQube (le token est fourni par Jenkins via withSonarQubeEnv, jamais ecrit en clair ici) -->
+        <sonar.host.url>http://localhost:9000</sonar.host.url>
+        <sonar.projectKey>DevOps-AppGestionDesProjets</sonar.projectKey>
+        <sonar.projectName>DevOps-AppGestionDesProjets</sonar.projectName>
+        <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     </properties>
     <dependencies>
         <dependency>
@@ -126,6 +131,12 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <!-- Plugin SonarQube : permet d'utiliser "mvn sonar:sonar" -->
+            <plugin>
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>5.1.0.4751</version>
             </plugin>
             <!-- Couverture de code (rapport utilise par SonarQube) -->
             <plugin>
