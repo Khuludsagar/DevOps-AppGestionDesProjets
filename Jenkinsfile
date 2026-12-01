@@ -2,52 +2,85 @@ pipeline {
     agent any
 
     environment {
-        IMAGE = 'khoulod/gestion-projets'
+        IMAGE        = 'backend-app:latest'
+        REGISTRY_IMG = 'khoulod/backend-app:latest'   // depot PRIVE sur Docker Hub
+        NETWORK      = 'devops-net'
     }
 
     stages {
-        stage('Github checkout') {
+        stage('Checkout Git') {
             steps {
                 git branch: 'main', url: 'https://github.com/Khuludsagar/DevOps-AppGestionDesProjets.git'
             }
         }
 
-        stage('Build') {
+        stage('Build & Test Maven') {
             steps {
-                sh 'mvn compile'
+                // Les tests @SpringBootTest ont besoin de MySQL, qui n'est lance qu'apres : on les saute ici
+                sh 'mvn clean package -DskipTests'
             }
         }
 
-        stage('Package') {
+        stage('Docker Build') {
             steps {
-                sh 'mvn package -DskipTests'
-            }
-        }
-
-        stage('Docker Image') {
-            steps {
-                sh 'docker build -t $IMAGE:latest .'
-            }
-        }
-
-        stage('Docker Login') {
-            steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
-                    sh 'echo $PASS | docker login -u $USER --password-stdin'
-                }
+                sh 'docker build -t $IMAGE .'
             }
         }
 
         stage('Docker Push') {
             steps {
-                sh 'docker push $IMAGE:latest'
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                    sh '''
+                        echo "$PASS" | docker login -u "$USER" --password-stdin
+                        docker tag $IMAGE $REGISTRY_IMG
+                        docker push $REGISTRY_IMG
+                    '''
+                }
             }
         }
 
-        stage('Deploy with Docker Compose') {
+        stage('Deploiement MySQL') {
             steps {
-                sh 'docker compose down || true'
-                sh 'docker compose up -d'
+                sh '''
+                    docker network create $NETWORK || true
+                    if docker ps -a --format '{{.Names}}' | grep -qw mysql; then
+                        docker start mysql
+                    else
+                        docker run -d --name mysql --network $NETWORK \
+                          -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=test_db \
+                          -p 3307:3306 -v mysql-data:/var/lib/mysql \
+                          mysql:8.0
+                    fi
+                    for i in $(seq 1 40); do
+                        docker exec mysql mysqladmin ping -uroot -proot --silent && break
+                        sleep 3
+                    done
+                '''
+            }
+        }
+
+        stage('Deploiement backend-app') {
+            steps {
+                sh '''
+                    docker stop backend-app || true
+                    docker rm backend-app || true
+                    docker pull $REGISTRY_IMG
+                    docker run -d --name backend-app --network $NETWORK -p 8089:8080 \
+                      -e SPRING_DATASOURCE_URL="jdbc:mysql://mysql:3306/test_db?createDatabaseIfNotExist=true" \
+                      -e SPRING_DATASOURCE_USERNAME=root \
+                      -e SPRING_DATASOURCE_PASSWORD=root \
+                      $REGISTRY_IMG
+                '''
+            }
+        }
+
+        stage('Verification') {
+            steps {
+                sh '''
+                    sleep 30
+                    docker ps
+                    docker logs backend-app
+                '''
             }
         }
     }
